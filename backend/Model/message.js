@@ -16,9 +16,9 @@ const messageSchema = new mongoose.Schema(
 
     message: {
       type: String,
+      required: true,
       trim: true,
       maxlength: 5000,
-      default: "",
     },
 
     seen: {
@@ -30,31 +30,6 @@ const messageSchema = new mongoose.Schema(
       type: String,
       enum: ["text", "image", "file"],
       default: "text",
-    },
-
-    media: {
-      type: {
-        key: {
-          type: String,
-          required: true,
-        },
-
-        fileName: {
-          type: String,
-          required: true,
-        },
-
-        fileType: {
-          type: String,
-          required: true,
-        },
-
-        fileSize: {
-          type: Number,
-          required: true,
-        },
-      },
-      default: null,
     },
   },
   {

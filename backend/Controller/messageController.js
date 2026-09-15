@@ -5,22 +5,22 @@ import { GetObjectCommand } from "@aws-sdk/client-s3";
 import { getSignedUrl } from "@aws-sdk/s3-request-presigner";
 import { getIO } from "../socket.js";
 
-
 export const sendMessage = async (req, res) => {
   try {
     const senderId = req.user.id;
-
-    const {
-      receiverId,
-      message = "",
-      messageType = "text",
-      media = null,
-    } = req.body;
+    const { receiverId, message, messageType = "text" } = req.body;
 
     if (!receiverId) {
       return res.status(400).json({
         success: false,
         message: "Receiver is required",
+      });
+    }
+
+    if (!message || !message.trim()) {
+      return res.status(400).json({
+        success: false,
+        message: "Message cannot be empty",
       });
     }
 
@@ -31,77 +31,32 @@ export const sendMessage = async (req, res) => {
       });
     }
 
-    if (!["text", "image", "file"].includes(messageType)) {
-      return res.status(400).json({
-        success: false,
-        message: "Invalid message type",
-      });
-    }
-
-    if (messageType === "text" && !message.trim()) {
-      return res.status(400).json({
-        success: false,
-        message: "Message cannot be empty",
-      });
-    }
-
-    if (
-      (messageType === "image" || messageType === "file") &&
-      !media?.key
-    ) {
-      return res.status(400).json({
-        success: false,
-        message: "File or image is required",
-      });
-    }
-
-    if (
-      media?.key &&
-      !media.key.startsWith(`users/${senderId}/messages/`)
-    ) {
-      return res.status(403).json({
-        success: false,
-        message: "Invalid media file",
-      });
-    }
-
     const newMessage = await Message.create({
       sender: senderId,
       receiver: receiverId,
       message: message.trim(),
       messageType,
-      media,
     });
 
     const populatedMessage = await Message.findById(newMessage._id)
       .populate("sender", "fullName username profileImageUrl")
       .populate("receiver", "fullName username profileImageUrl");
 
-    const messageData = populatedMessage.toObject();
-
-    if (messageData.media?.key) {
-      const command = new GetObjectCommand({
-        Bucket: process.env.S3_BUCKET_NAME,
-        Key: messageData.media.key,
-      });
-
-      messageData.media.url = await getSignedUrl(s3, command, {
-        expiresIn: 3600,
-      });
-    }
-
+    // Get Socket.IO instance
     const io = getIO();
 
+    // Send realtime message to receiver
     io.to(`user:${receiverId}`).emit(
       "new_message",
-      messageData
+      populatedMessage
     );
 
     return res.status(201).json({
       success: true,
       message: "Message sent successfully",
-      data: messageData,
+      data: populatedMessage,
     });
+
   } catch (error) {
     console.error("Send message error:", error);
 
@@ -146,33 +101,11 @@ export const getMessages = async (req, res) => {
       )
       .sort({ createdAt: 1 });
 
-    const messagesWithUrls = await Promise.all(
-      messages.map(async (message) => {
-        const messageData = message.toObject();
-
-        if (messageData.media?.key) {
-          const command = new GetObjectCommand({
-            Bucket: process.env.S3_BUCKET_NAME,
-            Key: messageData.media.key,
-          });
-
-          messageData.media.url = await getSignedUrl(
-            s3,
-            command,
-            {
-              expiresIn: 3600,
-            }
-          );
-        }
-
-        return messageData;
-      })
-    );
-
     return res.status(200).json({
       success: true,
-      messages: messagesWithUrls,
+      messages,
     });
+
   } catch (error) {
     console.error("Get messages error:", error);
 

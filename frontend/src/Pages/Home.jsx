@@ -1,6 +1,6 @@
 import React, { useState ,useEffect,useRef} from "react";
 import axios from "axios";
-import {Search,SearchX,Bell,Users,BellOff,MessageSquare,Plus,Send,Menu,X,Phone,Video,Info,} from "lucide-react";
+import {Search,SearchX,Bell,Users,BellOff,MessageSquare,Plus,Send,Menu,X,Phone,Video,Info, Paperclip, Image,} from "lucide-react";
 import { toast } from "sonner";
 import { useNavigate } from "react-router-dom";
 import { useUser } from "../Context/userContext";
@@ -73,6 +73,9 @@ const [friends, setFriends] = useState([]);
 const [friendsLoading, setFriendsLoading] = useState(false);
 
 
+const [selectedFile, setSelectedFile] = useState(null);
+const [previewUrl, setPreviewUrl] = useState(null);
+const [chatImagePreview, setChatImagePreview] = useState(null);
 const [messages, setMessages] = useState([]);
 const [sendingMessage, setSendingMessage] = useState(false);
 const [chats, setChats] = useState([]);
@@ -80,6 +83,8 @@ const [chatSearch, setChatSearch] = useState("");
 
 const [typingUsers, setTypingUsers] = useState({});
 const [onlineUsers, setOnlineUsers] = useState([]);
+
+
 
 const typingTimeoutRef = useRef(null);
 const socketRef = useRef(null);
@@ -95,6 +100,8 @@ useEffect(() => {
 
 
 const navigate=useNavigate();
+
+ 
 
 
 const selectedChatRef = useRef(null);
@@ -116,6 +123,43 @@ useEffect(() => {
 };
 const toggleNotification = () => {
   setNotificationOpen((prev) => !prev);
+};
+
+const handleImageChange = (e) => {
+  const file = e.target.files[0];
+
+  if (!file) return;
+
+  setSelectedFile(file);
+
+  if (file.type.startsWith("image/")) {
+    const url = URL.createObjectURL(file);
+    setPreviewUrl(url);
+  }
+};
+
+const handleFileChange = (e) => {
+  const file = e.target.files[0];
+
+  if (!file) return;
+
+  setSelectedFile(file);
+
+  if (file.type.startsWith("image/")) {
+    const url = URL.createObjectURL(file);
+    setPreviewUrl(url);
+  } else {
+    setPreviewUrl(null);
+  }
+};
+
+const handleCancelAttachment = () => {
+  if (previewUrl) {
+    URL.revokeObjectURL(previewUrl);
+  }
+
+  setSelectedFile(null);
+  setPreviewUrl(null);
 };
 
 const handleNewChat = async () => {
@@ -328,15 +372,49 @@ useEffect(() => {
   });
 
   socket.on("new_message", (newMessage) => {
-    const currentChat = selectedChatRef.current;
+  const currentChat = selectedChatRef.current;
 
-    if (
-      currentChat?._id?.toString() ===
-      newMessage.sender?._id?.toString()
-    ) {
-      setMessages((prev) => [...prev, newMessage]);
+  if (
+    currentChat?._id?.toString() ===
+    newMessage.sender?._id?.toString()
+  ) {
+    setMessages((prev) => [...prev, newMessage]);
+  }
+
+  const senderId = newMessage.sender?._id?.toString();
+
+  const lastMessage =
+    newMessage.message ||
+    (newMessage.messageType === "image"
+      ? " Image"
+      : newMessage.messageType === "file"
+      ? " File"
+      : "");
+
+  setChats((prevChats) => {
+    const existingChat = prevChats.find(
+      (chat) =>
+        chat.user?._id?.toString() === senderId
+    );
+
+    if (!existingChat) {
+      return prevChats;
     }
+
+    return [
+      {
+        ...existingChat,
+        lastMessage,
+        lastMessageAt: newMessage.createdAt,
+        lastMessageType: newMessage.messageType,
+      },
+      ...prevChats.filter(
+        (chat) =>
+          chat.user?._id?.toString() !== senderId
+      ),
+    ];
   });
+});
 
   socket.on("user_typing", ({ senderId }) => {
     setTypingUsers((prev) => ({
@@ -452,79 +530,132 @@ useEffect(() => {
 const handleSendMessage = async (e) => {
   e.preventDefault();
 
-  const text = messageInput.trim();
-
-  if (!text) return;
-
   if (!selectedChat?._id) {
     toast.error("Please select a user first");
     return;
   }
 
+  const text = messageInput.trim();
+
+  if (!text && !selectedFile) return;
+
   try {
     setSendingMessage(true);
+
+    let messageType = "text";
+    let media = null;
+
+    if (selectedFile) {
+      const { data } = await api.post("/auth/message/upload-url", {
+        fileName: selectedFile.name,
+        fileType: selectedFile.type,
+      });
+
+      if (!data.success) {
+        toast.error(data.message || "Failed to get upload URL");
+        return;
+      }
+
+      const { uploadUrl, key } = data.data;
+
+      const uploadResponse = await fetch(uploadUrl, {
+        method: "PUT",
+        headers: {
+          "Content-Type": selectedFile.type,
+        },
+        body: selectedFile,
+      });
+
+      if (!uploadResponse.ok) {
+        throw new Error("Failed to upload file");
+      }
+
+      messageType = selectedFile.type.startsWith("image/")
+        ? "image"
+        : "file";
+
+      media = {
+        key,
+        fileName: selectedFile.name,
+        fileType: selectedFile.type,
+        fileSize: selectedFile.size,
+      };
+    }
 
     const { data } = await api.post("/auth/message/sent", {
       receiverId: selectedChat._id,
       message: text,
-      messageType: "text",
+      messageType,
+      media,
     });
 
-    if (data.success) {
-      const newMessage = data.data;
-
-     
-      setMessages((prev) => [...prev, newMessage]);
-
-     
-      setChats((prevChats) => {
-        const existingChat = prevChats.find(
-          (chat) => chat.user?._id?.toString() === selectedChat._id?.toString()
-        );
-
-        if (existingChat) {
-       
-         const updatedChat = {
-  ...existingChat,
-  lastMessage: newMessage.message,
-  lastMessageAt: newMessage.createdAt,
-};
-
-          return [
-            updatedChat,
-            ...prevChats.filter(
-              (chat) =>
-                chat.user?._id?.toString() !==
-                selectedChat._id?.toString()
-            ),
-          ];
-        }
-
-     
-       return [
-  {
-    user: selectedChat,
-    lastMessage: newMessage.message,
-    lastMessageAt: newMessage.createdAt,
-    lastMessageType: newMessage.messageType,
-  },
-  ...prevChats,
-];
-      });
-
-      setMessageInput("");
+    if (!data.success) {
+      toast.error(data.message || "Failed to send message");
+      return;
     }
+
+    const newMessage = data.data;
+
+    setMessages((prev) => [...prev, newMessage]);
+
+    setChats((prevChats) => {
+      const existingChat = prevChats.find(
+        (chat) =>
+          chat.user?._id?.toString() ===
+          selectedChat._id?.toString()
+      );
+
+      const lastMessage =
+        text ||
+        (messageType === "image"
+          ? " Image"
+          : messageType === "file"
+          ? " File"
+          : "");
+
+      if (existingChat) {
+        return [
+          {
+            ...existingChat,
+            lastMessage,
+            lastMessageAt: newMessage.createdAt,
+            lastMessageType: messageType,
+          },
+          ...prevChats.filter(
+            (chat) =>
+              chat.user?._id?.toString() !==
+              selectedChat._id?.toString()
+          ),
+        ];
+      }
+
+      return [
+        {
+          user: selectedChat,
+          lastMessage,
+          lastMessageAt: newMessage.createdAt,
+          lastMessageType: messageType,
+        },
+        ...prevChats,
+      ];
+    });
+
+    setMessageInput("");
+    handleCancelAttachment();
   } catch (error) {
     console.error("Send message error:", error);
 
     toast.error(
       error.response?.data?.message ||
+        error.message ||
         "Failed to send message"
     );
   } finally {
     setSendingMessage(false);
   }
 };
+
+
 
 const getChats = async () => {
   try {
@@ -1312,49 +1443,101 @@ const filteredChats = chats.filter((chat) => {
   ) : (
     <div className="space-y-2">
 
-      {messages.map((msg) => {
 
-        const isMine =
-          msg.sender?._id?.toString() === user?._id?.toString();
+{messages.map((msg) => {
+  const isMine =
+    msg.sender?._id?.toString() === user?._id?.toString();
 
-        return (
-          <div
-            key={msg._id}
-            className={`flex ${
+  return (
+    <div
+      key={msg._id}
+      className={`flex ${
+        isMine ? "justify-end" : "justify-start"
+      }`}
+    >
+      <div
+        className={`max-w-[70%] px-4 py-1 text-sm ${
+          isMine
+            ? "bg-teal-600 text-white rounded-t-2xl rounded-bl-2xl rounded-br-0 shadow-sm"
+            : "bg-white text-slate-800 rounded-t-2xl rounded-br-2xl rounded-bl-0 shadow-[0_0_0_1px_rgba(15,23,42,0.06),0_1px_2px_rgba(15,23,42,0.04)]"
+        }`}
+      >
+        {msg.message && (
+          <p className="wrap-break-word leading-relaxed">
+            {msg.message}
+          </p>
+        )}
+
+        {msg.messageType === "image" && msg.media?.url && (
+          <img
+            src={msg.media.url}
+            alt={msg.media.fileName}
+            onClick={() => setChatImagePreview(msg.media.url)}
+            className="max-w-full max-h-80 rounded-lg mt-1 object-contain cursor-pointer"
+          />
+        )}
+
+        {msg.messageType === "file" && msg.media?.url && (
+          <a
+            href={msg.media.url}
+            target="_blank"
+            rel="noopener noreferrer"
+            className={`flex items-center gap-2 mt-1 p-2 rounded-lg ${
               isMine
-                ? "justify-end"
-                : "justify-start"
+                ? "bg-teal-700 hover:bg-teal-800"
+                : "bg-slate-100 hover:bg-slate-200"
             }`}
           >
-<div
-  className={`max-w-[70%] px-4 py-1 text-sm ${
-    isMine
-      ? "bg-teal-600 text-white rounded-t-2xl rounded-bl-2xl rounded-br-0 shadow-sm"
-      : "bg-white text-slate-800 rounded-t-2xl rounded-br-2xl rounded-bl-0 shadow-[0_0_0_1px_rgba(15,23,42,0.06),0_1px_2px_rgba(15,23,42,0.04)]"
-  }`}
->
-  <p className="wrap-break-word leading-relaxed">
-    {msg.message}
-  </p>
+            <Paperclip className="w-4 h-4 shrink-0" />
 
-  <p
-    className={`text-[10px] mt-1 text-right ${
-      isMine ? "text-teal-100/80" : "text-slate-400"
-    }`}
-  >
-    {new Date(msg.createdAt).toLocaleTimeString([], {
-      hour: "2-digit",
-      minute: "2-digit",
-    })}
-  </p>
-</div>
+            <span className="truncate max-w-50">
+              {msg.media.fileName}
+            </span>
+          </a>
+        )}
 
-          </div>
-        );
-      })}
+        <p
+          className={`text-[10px] mt-1 text-right ${
+            isMine
+              ? "text-teal-100/80"
+              : "text-slate-400"
+          }`}
+        >
+          {new Date(msg.createdAt).toLocaleTimeString([], {
+            hour: "2-digit",
+            minute: "2-digit",
+          })}
+        </p>
+      </div>
+    </div>
+  );
+})}
+
 <div ref={messagesEndRef} />
     </div>
   )}
+{chatImagePreview && (
+  <div
+    className="fixed inset-0 z-50 bg-black/80 flex items-center justify-center p-4"
+    onClick={() => setChatImagePreview(null)}
+  >
+    <button
+      type="button"
+      onClick={() => setChatImagePreview(null)}
+      className="absolute top-5 right-5 z-10 p-2.5 rounded-full bg-gray-600 text-white hover:bg-gray-500 transition-colors cursor-pointer"
+    >
+      <X size={20} strokeWidth={3} />
+    </button>
+
+    <img
+      src={chatImagePreview}
+      alt="Chat image"
+      className="max-w-[95vw] max-h-[90vh] rounded-3xl object-contain"
+      onClick={(e) => e.stopPropagation()}
+    />
+  </div>
+)}
+
 
  {typingUsers[selectedChat?._id] && (
   <div className="flex items-center gap-2 px-2 py-2">
@@ -1370,61 +1553,119 @@ const filteredChats = chats.filter((chat) => {
 
 
     
-    <form
-      onSubmit={handleSendMessage}
-      className="p-4 bg-white border-t border-slate-200 shrink-0 flex items-center gap-3"
-    >
-
-
-   <input
-  type="text"
-  value={messageInput}
-  onChange={(e) => {
-    const value = e.target.value;
-
-    setMessageInput(value);
-
-    if (!selectedChat?._id || !user?._id || !socketRef.current) {
-      return;
-    }
-
-    const socket = socketRef.current;
-
-    if (value.trim()) {
-      socket.emit("typing", {
-        senderId: user._id,
-        receiverId: selectedChat._id,
-      });
-
-      clearTimeout(typingTimeoutRef.current);
-
-      typingTimeoutRef.current = setTimeout(() => {
-        socket.emit("stop_typing", {
-          senderId: user._id,
-          receiverId: selectedChat._id,
-        });
-      }, 1000);
-    } else {
-      clearTimeout(typingTimeoutRef.current);
-
-      socket.emit("stop_typing", {
-        senderId: user._id,
-        receiverId: selectedChat._id,
-      });
-    }
-  }}
-  placeholder={`Message ${selectedChat.fullName}...`}
-  className="flex-1 bg-slate-100 text-slate-800 text-sm rounded-xl px-4 py-3 border border-transparent focus:bg-white focus:border-teal-500 focus:outline-none transition-all"
-/>
-      <button
-  type="submit"
-  disabled={sendingMessage || !messageInput.trim()}
-  className="bg-teal-600 hover:bg-teal-700 disabled:bg-slate-300 disabled:cursor-not-allowed text-white p-3 rounded-xl flex items-center justify-center transition-all shadow-sm cursor-pointer"
+  <form
+  onSubmit={handleSendMessage}
+  className="p-3 sm:p-4 bg-white border-t border-slate-200 shrink-0"
 >
-  <Send className="w-4 h-4" />
-</button>
+  {selectedFile && (
+    <div className="mb-3 w-80">
+      <div className="flex items-center gap-3 p-3 bg-slate-100 rounded-xl border border-slate-200 w-full sm:max-w-md">
+        {previewUrl ? (
+          <img
+            src={previewUrl}
+            alt="Preview"
+            className="w-14 h-14 sm:w-16 sm:h-16 object-cover rounded-lg border border-slate-200 shrink-0"
+          />
+        ) : (
+          <div className="w-14 h-14 sm:w-16 sm:h-16 rounded-lg bg-white border border-slate-200 flex items-center justify-center shrink-0">
+            <Paperclip className="w-6 h-6 text-slate-500" />
+          </div>
+        )}
 
-    </form>
+        <div className="flex-1 min-w-0">
+          <p className="text-sm font-medium text-slate-800 truncate">
+            {selectedFile.name}
+          </p>
+
+          <p className="text-xs text-slate-500 mt-1">
+            {(selectedFile.size / 1024 / 1024).toFixed(2)} MB
+          </p>
+        </div>
+
+        <button
+          type="button"
+          onClick={handleCancelAttachment}
+          className="shrink-0 p-2 rounded-lg text-slate-500 hover:text-red-500 hover:bg-slate-200 transition-colors cursor-pointer"
+        >
+          <X size={18} strokeWidth={3} />
+        </button>
+      </div>
+    </div>
+  )}
+
+  <div className="flex items-center gap-2 sm:gap-3 w-full">
+    <label className="shrink-0 cursor-pointer p-2.5 sm:p-3 rounded-xl hover:bg-slate-100 transition-all">
+      <input
+        type="file"
+        className="hidden"
+        onChange={handleFileChange}
+      />
+      <Paperclip className="w-5 h-5 text-slate-600" />
+    </label>
+
+    <label className="shrink-0 cursor-pointer p-2.5 sm:p-3 rounded-xl hover:bg-slate-100 transition-all">
+      <input
+        type="file"
+        accept="image/*"
+        className="hidden"
+        onChange={handleImageChange}
+      />
+      <Image className="w-5 h-5 text-slate-600" />
+    </label>
+
+    <input
+      type="text"
+      value={messageInput}
+      onChange={(e) => {
+        const value = e.target.value;
+
+        setMessageInput(value);
+
+        if (!selectedChat?._id || !user?._id || !socketRef.current) {
+          return;
+        }
+
+        const socket = socketRef.current;
+
+        if (value.trim()) {
+          socket.emit("typing", {
+            senderId: user._id,
+            receiverId: selectedChat._id,
+          });
+
+          clearTimeout(typingTimeoutRef.current);
+
+          typingTimeoutRef.current = setTimeout(() => {
+            socket.emit("stop_typing", {
+              senderId: user._id,
+              receiverId: selectedChat._id,
+            });
+          }, 1000);
+        } else {
+          clearTimeout(typingTimeoutRef.current);
+
+          socket.emit("stop_typing", {
+            senderId: user._id,
+            receiverId: selectedChat._id,
+          });
+        }
+      }}
+      placeholder={`Message ${selectedChat.fullName}...`}
+      className="min-w-0 flex-1 bg-slate-100 text-slate-800 text-sm rounded-xl px-3 sm:px-4 py-3 border border-transparent focus:bg-white focus:border-teal-500 focus:outline-none transition-all"
+    />
+
+    <button
+      type="submit"
+      disabled={
+        sendingMessage ||
+        (!messageInput.trim() && !selectedFile)
+      }
+      className="shrink-0 bg-teal-600 hover:bg-teal-700 disabled:bg-slate-300 disabled:cursor-not-allowed text-white p-3 rounded-xl flex items-center justify-center transition-all shadow-sm cursor-pointer"
+    >
+      <Send className="w-4 h-4" />
+    </button>
+  </div>
+</form>
   </>
           ) : (
           

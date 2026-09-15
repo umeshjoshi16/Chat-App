@@ -18,15 +18,9 @@ const api = axios.create({
 
 
 const schema = yup.object({
-  email: yup
-    .string()
-    .required("Email is required")
-    .email("Please enter a valid email"),
+  email: yup.string().required("Email is required").email("Please enter a valid email"),
 
-  password: yup
-    .string()
-    .required("Password is required")
-    .min(8, "Password must be at least 8 characters"),
+  password: yup.string().required("Password is required").min(8, "Password must be at least 8 characters"),
 });
 
 export default function Login() {
@@ -158,7 +152,7 @@ const onSubmit = async (data) => {
           <div className="flex items-center justify-end">
 
             <Link
-              // to="/forgot-password"
+             
               className="text-teal-600 text-sm hover:underline"
             >
               Forgot Password?

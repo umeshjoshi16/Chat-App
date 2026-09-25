@@ -1,6 +1,5 @@
 import { useState, useEffect, useRef } from "react";
-import { Image, MessageSquare, Paperclip, Send, X } from "lucide-react";
-
+import { Image, Loader2, MessageSquare, Paperclip, Send, X } from "lucide-react";
 
 const getInitials = (fullName) => {
   if (!fullName) return "";
@@ -12,7 +11,6 @@ const getInitials = (fullName) => {
     .map((name) => name[0].toUpperCase())
     .join("");
 };
-
 
 const Avatar = ({ user }) => {
   const [imageLoaded, setImageLoaded] = useState(false);
@@ -45,6 +43,30 @@ const Avatar = ({ user }) => {
   );
 };
 
+const GroupAvatar = ({ group }) => {
+  const members = group?.members || [];
+  const avatarMembers = members.slice(0, 2);
+
+  return (
+    <div className="relative w-10 h-10 shrink-0 rounded-full">
+      {avatarMembers[0] && (
+        <div className="absolute left-0 top-0 rounded-full">
+          <div className="scale-[0.72] origin-top-left">
+            <Avatar user={avatarMembers[0]} />
+          </div>
+        </div>
+      )}
+
+      {avatarMembers[1] && (
+        <div className="absolute right-0 bottom-0 rounded-full">
+          <div className="scale-[0.72] origin-bottom-right">
+            <Avatar user={avatarMembers[1]} />
+          </div>
+        </div>
+      )}
+    </div>
+  );
+};
 
 const MessageBox = ({
   currentUserId,
@@ -62,9 +84,19 @@ const MessageBox = ({
   const [previewUrl, setPreviewUrl] = useState(null);
   const [sending, setSending] = useState(false);
   const messagesEndRef = useRef(null);
+  const isInitialLoad = useRef(true);
 
   useEffect(() => {
-    messagesEndRef.current?.scrollIntoView({ behavior: "smooth" });
+    isInitialLoad.current = true;
+  }, [selectedChat?._id]);
+
+  useEffect(() => {
+    if (isInitialLoad.current) {
+      messagesEndRef.current?.scrollIntoView({ behavior: "auto" });
+      isInitialLoad.current = false;
+    } else {
+      messagesEndRef.current?.scrollIntoView({ behavior: "smooth" });
+    }
   }, [messages]);
 
   const handleCancelAttachment = () => {
@@ -76,11 +108,9 @@ const MessageBox = ({
     setSelectedFile(null);
   };
 
- 
   useEffect(() => {
     setMessageInput("");
     handleCancelAttachment();
-   
   }, [selectedChat?._id]);
 
   if (!selectedChat) {
@@ -102,6 +132,10 @@ const MessageBox = ({
     );
   }
 
+  const isGroup = !!selectedChat.isGroup;
+  const memberCount = selectedChat.members?.length || 0;
+  const chatName = isGroup ? selectedChat.name : selectedChat.fullName;
+
   const handleFileChange = (e) => {
     const file = e.target.files[0];
 
@@ -121,7 +155,7 @@ const MessageBox = ({
     const value = e.target.value;
 
     setMessageInput(value);
-    onTyping(value);
+    onTyping?.(value);
   };
 
   const handleSubmit = async (e) => {
@@ -145,31 +179,38 @@ const MessageBox = ({
 
   return (
     <main className="flex-1 flex flex-col bg-white overflow-hidden">
-     
+      {/* Header */}
       <div className="flex items-center justify-between px-5 py-3.5 border-b border-slate-200 bg-white shrink-0">
         <div className="flex items-center gap-3 min-w-0">
-          <div className="relative">
-            <Avatar user={selectedChat} />
-            <span
-              className={`absolute bottom-0 right-0 w-3 h-3 border-2 border-white rounded-full ${
-                isOnline ? "bg-emerald-500" : "bg-slate-300"
-              }`}
-            />
-          </div>
+          {isGroup ? (
+            <GroupAvatar group={selectedChat} />
+          ) : (
+            <div className="relative">
+              <Avatar user={selectedChat} />
+              <span
+                className={`absolute bottom-0 right-0 w-3 h-3 border-2 border-white rounded-full ${
+                  isOnline ? "bg-emerald-500" : "bg-slate-300"
+                }`}
+              />
+            </div>
+          )}
 
           <div className="min-w-0">
             <h2 className="text-sm font-semibold text-slate-900 truncate">
-              {selectedChat.fullName}
+              {chatName}
             </h2>
 
             <p className="text-xs text-slate-500 truncate">
-              @{selectedChat.username}
+              {isGroup
+                ? `${memberCount} ${memberCount === 1 ? "member" : "members"}`
+                : `@${selectedChat.username}`}
             </p>
           </div>
         </div>
 
         <button
-          onClick={onClose}
+          type="button"
+          onClick={() => onClose?.()}
           className="p-2 rounded-full text-slate-500 hover:bg-slate-100 hover:text-slate-700 transition-colors cursor-pointer"
           aria-label="Close chat"
         >
@@ -181,14 +222,20 @@ const MessageBox = ({
       <div className="flex-1 overflow-y-auto p-6 bg-slate-50/50">
         {messages.length === 0 ? (
           <div className="h-full flex flex-col items-center justify-center text-center">
-            <Avatar user={selectedChat} />
+            {isGroup ? (
+              <GroupAvatar group={selectedChat} />
+            ) : (
+              <Avatar user={selectedChat} />
+            )}
 
             <h3 className="mt-4 text-sm font-semibold text-slate-700">
               No messages
             </h3>
 
             <p className="mt-1 text-xs text-slate-500 max-w-xs">
-              Start a conversation with {selectedChat.fullName}
+              {isGroup
+                ? `Start a conversation in ${chatName}`
+                : `Start a conversation with ${chatName}`}
             </p>
           </div>
         ) : (
@@ -209,8 +256,14 @@ const MessageBox = ({
                         : "bg-white text-slate-800 rounded-t-2xl rounded-br-2xl rounded-bl-0 shadow-[0_0_0_1px_rgba(15,23,42,0.06),0_1px_2px_rgba(15,23,42,0.04)]"
                     }`}
                   >
+                    {isGroup && !isMine && msg.sender?.fullName && (
+                      <p className="text-[11px] font-semibold text-teal-600 pt-1">
+                        {msg.sender.fullName}
+                      </p>
+                    )}
+
                     {msg.message && (
-                      <p className="wrap-break-word leading-relaxed">
+                      <p className="break-word leading-relaxed">
                         {msg.message}
                       </p>
                     )}
@@ -231,12 +284,11 @@ const MessageBox = ({
                         rel="noopener noreferrer"
                         className={`flex items-center gap-2 mt-1 p-2 rounded-lg ${
                           isMine
-                            ? "bg-teal-700 hover:bg-teal-800"
-                            : "bg-slate-100 hover:bg-slate-200"
+                            ? "bg-teal-700 hover:bg-teal-800 text-white"
+                            : "bg-slate-100 hover:bg-slate-200 text-slate-800"
                         }`}
                       >
                         <Paperclip className="w-4 h-4 shrink-0" />
-
                         <span className="truncate max-w-50">
                           {msg.media.fileName}
                         </span>
@@ -277,7 +329,7 @@ const MessageBox = ({
 
             <img
               src={chatImagePreview}
-              alt="Chat image"
+              alt="Chat preview"
               className="max-w-[95vw] max-h-[90vh] rounded-3xl object-contain"
               onClick={(e) => e.stopPropagation()}
             />
@@ -338,7 +390,12 @@ const MessageBox = ({
 
         <div className="flex items-center gap-2 sm:gap-3 w-full">
           <label className="shrink-0 cursor-pointer p-2.5 sm:p-3 rounded-xl hover:bg-slate-100 transition-all">
-            <input type="file" className="hidden" onChange={handleFileChange} />
+            <input
+              type="file"
+              className="hidden"
+              onChange={handleFileChange}
+              disabled={sending}
+            />
             <Paperclip className="w-5 h-5 text-slate-600" />
           </label>
 
@@ -348,6 +405,7 @@ const MessageBox = ({
               accept="image/*"
               className="hidden"
               onChange={handleFileChange}
+              disabled={sending}
             />
             <Image className="w-5 h-5 text-slate-600" />
           </label>
@@ -356,8 +414,9 @@ const MessageBox = ({
             type="text"
             value={messageInput}
             onChange={handleChange}
-            placeholder={`Message ${selectedChat.fullName}...`}
-            className="min-w-0 flex-1 bg-slate-100 text-slate-800 text-sm rounded-xl px-3 sm:px-4 py-3 border border-transparent focus:bg-white focus:border-teal-500 focus:outline-none transition-all"
+            placeholder={`Message ${chatName}...`}
+            disabled={sending}
+            className="min-w-0 flex-1 bg-slate-100 text-slate-800 text-sm rounded-xl px-3 sm:px-4 py-3 border border-transparent focus:bg-white focus:border-teal-500 focus:outline-none transition-all disabled:opacity-60"
           />
 
           <button
@@ -365,7 +424,11 @@ const MessageBox = ({
             disabled={sending || (!messageInput.trim() && !selectedFile)}
             className="shrink-0 bg-teal-600 hover:bg-teal-700 disabled:bg-slate-300 disabled:cursor-not-allowed text-white p-3 rounded-xl flex items-center justify-center transition-all shadow-sm cursor-pointer"
           >
-            <Send className="w-4 h-4" />
+            {sending ? (
+              <Loader2 className="w-4 h-4 animate-spin" />
+            ) : (
+              <Send className="w-4 h-4 fill-white" />
+            )}
           </button>
         </div>
       </form>

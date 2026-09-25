@@ -8,10 +8,18 @@ const messageSchema = new mongoose.Schema(
       required: true,
     },
 
+    // DM messages only
     receiver: {
       type: mongoose.Schema.Types.ObjectId,
       ref: "User",
-      required: true,
+      default: null,
+    },
+
+    // Group messages only
+    group: {
+      type: mongoose.Schema.Types.ObjectId,
+      ref: "Group",
+      default: null,
     },
 
     message: {
@@ -38,17 +46,14 @@ const messageSchema = new mongoose.Schema(
           type: String,
           required: true,
         },
-
         fileName: {
           type: String,
           required: true,
         },
-
         fileType: {
           type: String,
           required: true,
         },
-
         fileSize: {
           type: Number,
           required: true,
@@ -62,9 +67,25 @@ const messageSchema = new mongoose.Schema(
   }
 );
 
+// Ensure exactly one of receiver/group is set
+messageSchema.pre("validate", function () {
+  if (!this.receiver && !this.group) {
+    throw new Error("Message must have either a receiver or a group");
+  }
+
+  if (this.receiver && this.group) {
+    throw new Error("Message cannot have both a receiver and a group");
+  }
+});
+
 messageSchema.index({
   sender: 1,
   receiver: 1,
+  createdAt: 1,
+});
+
+messageSchema.index({
+  group: 1,
   createdAt: 1,
 });
 

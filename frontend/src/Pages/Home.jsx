@@ -1,15 +1,6 @@
 import React, { useState, useEffect, useRef } from "react";
 import axios from "axios";
-import {
-  Bell,
-  BellOff,
-  Menu,
-  X,
-  Search,
-  SearchX,
-  Users,
-  MessageSquare,
-} from "lucide-react";
+import {Bell,BellOff,Menu,X,Search,SearchX,} from "lucide-react";
 import { toast } from "sonner";
 import { useNavigate } from "react-router-dom";
 import { io } from "socket.io-client";
@@ -19,12 +10,10 @@ import Logo from "../assets/Logo.png";
 import Sidebar from "../components/Sidebar.jsx";
 import MessageBox from "../components/Messagebox.jsx";
 
-
 const api = axios.create({
   baseURL: "http://localhost:3000/api",
   withCredentials: true,
 });
-
 
 const getInitials = (fullName) => {
   if (!fullName) return "";
@@ -36,7 +25,6 @@ const getInitials = (fullName) => {
     .map((name) => name[0].toUpperCase())
     .join("");
 };
-
 
 const Avatar = ({ user }) => {
   const [imageLoaded, setImageLoaded] = useState(false);
@@ -65,6 +53,30 @@ const Avatar = ({ user }) => {
           imageLoaded ? "opacity-100" : "opacity-0"
         }`}
       />
+    </div>
+  );
+};
+const GroupAvatar = ({ group }) => {
+  const members = group?.members || [];
+  const avatarMembers = members.slice(0, 2);
+
+  return (
+    <div className="group relative w-11 h-11 shrink-0 rounded-full ring-2 ring-gray-300 hover:ring-white transition-colors duration-200">
+      {avatarMembers[0] && (
+        <div className="absolute left-1 top-1 z-10 rounded-full">
+          <div className="scale-[0.72] origin-top-left">
+            <Avatar user={avatarMembers[0]} />
+          </div>
+        </div>
+      )}
+
+      {avatarMembers[1] && (
+        <div className="absolute right-1 bottom-1 z-20 rounded-full">
+          <div className="scale-[0.72] origin-bottom-right">
+            <Avatar user={avatarMembers[1]} />
+          </div>
+        </div>
+      )}
     </div>
   );
 };
@@ -98,6 +110,7 @@ const Home = () => {
   const [sidebarOpen, setSidebarOpen] = useState(false);
   const [selectedChat, setSelectedChat] = useState(null);
   const [chats, setChats] = useState([]);
+  const [groups, setGroups] = useState([]);
   const [messages, setMessages] = useState([]);
 
 
@@ -112,13 +125,11 @@ const Home = () => {
   const [unreadCount, setUnreadCount] = useState(0);
   const [selectedNotification, setSelectedNotification] = useState(null);
 
-  
-  const [newChatOpen, setNewChatOpen] = useState(false);
-  const [friendSearch, setFriendSearch] = useState("");
+ 
   const [friends, setFriends] = useState([]);
   const [friendsLoading, setFriendsLoading] = useState(false);
 
-
+ 
   const [typingUsers, setTypingUsers] = useState({});
   const [onlineUsers, setOnlineUsers] = useState([]);
 
@@ -130,8 +141,72 @@ const Home = () => {
     selectedChatRef.current = selectedChat;
   }, [selectedChat]);
 
-  
+ 
+  const fetchFriends = async () => {
+    setFriendsLoading(true);
+    try {
+      const { data } = await api.get("/auth/friends");
+      const sortedFriends = [...(data.friends || [])].sort((a, b) =>
+        (a.fullName || "").localeCompare(b.fullName || "", undefined, {
+          sensitivity: "base",
+        })
+      );
+      setFriends(sortedFriends);
+    } catch (error) {
+      console.error("Failed to fetch friends:", error);
+      toast.error(error.response?.data?.message || "Failed to load friends");
+      setFriends([]);
+    } finally {
+      setFriendsLoading(false);
+    }
+  };
 
+  useEffect(() => {
+    if (user?._id) {
+      fetchFriends();
+    }
+  }, [user?._id]);
+
+  
+  const handleCreateGroup = async ({ name, members }) => {
+    try {
+      
+      const { data } = await api.post("/auth/message/group", {
+        name,
+        members,
+      });
+      
+      if (data.success) {
+        toast.success("Group created successfully!");
+        getChats();
+      } else {
+        toast.error(data.message || "Failed to create group");
+      }
+    } catch (error) {
+      console.error("Create group error:", error);
+      toast.error(error.response?.data?.message || "Failed to create group");
+    }
+  };
+
+  const getGroups = async () => {
+  try {
+    const { data } = await api.get("/auth/message/groups");
+
+    if (data.success) {
+      setGroups(data.groups);
+    } else {
+      toast.error(data.message || "Failed to fetch groups");
+    }
+  } catch (error) {
+    console.error("Get groups error:", error);
+
+    toast.error(
+      error.response?.data?.message || "Failed to fetch groups"
+    );
+  }
+};
+
+  
   useEffect(() => {
     if (!search.trim()) {
       setSearchResults([]);
@@ -181,7 +256,6 @@ const Home = () => {
   const handleSendFriendRequest = async (recipientId) => {
     try {
       await api.post(`/auth/send-request/${recipientId}`);
-
       toast.success("Friend request sent!");
 
       setSearchResults((prev) =>
@@ -206,7 +280,6 @@ const Home = () => {
       }
 
       await api.delete(`/auth/cancel-request/${friendshipId}`);
-
       toast.success("Friend request cancelled");
 
       setSearchResults((prev) =>
@@ -218,15 +291,12 @@ const Home = () => {
       );
     } catch (error) {
       console.error("Cancel request error:", error);
-
       toast.error(
         error.response?.data?.message || "Failed to cancel friend request"
       );
     }
   };
 
-  // Friends -> open the chat. Non-friends -> the row itself does nothing,
-  // only the "Add Friend" / "Cancel Request" button is actionable.
   const handleSearchRowClick = (u) => {
     if (u.friendshipStatus !== "friends") return;
 
@@ -247,13 +317,11 @@ const Home = () => {
     }
   };
 
- 
 
   useEffect(() => {
     const fetchNotifications = async () => {
       try {
         const { data } = await api.get("/auth/notifications");
-
         setNotifications(data.notifications);
         setUnreadCount(
           data.notifications.filter((notification) => !notification.seen).length
@@ -309,12 +377,11 @@ const Home = () => {
       }
 
       await api.put(`/auth/accept-request/${friendshipId}`);
-
       toast.success("Friend request accepted");
       removeSelectedNotification();
+      fetchFriends();
     } catch (error) {
       console.error("Accept friend request error:", error);
-
       toast.error(
         error.response?.data?.message || "Failed to accept friend request"
       );
@@ -331,45 +398,142 @@ const Home = () => {
       }
 
       await api.delete(`/auth/reject-request/${friendshipId}`);
-
       toast.success("Friend request rejected");
       removeSelectedNotification();
     } catch (error) {
       console.error("Reject friend request error:", error);
-
       toast.error(
         error.response?.data?.message || "Failed to reject friend request"
       );
     }
   };
 
- 
-
+//group join/leave
   useEffect(() => {
-    if (!user?._id) return;
+  const socket = socketRef.current;
 
-    const socket = io("http://localhost:3000", {
-      withCredentials: true,
+  if (!socket || !selectedChat?.isGroup) {
+    return;
+  }
+
+  const groupId = selectedChat._id;
+
+  socket.emit(
+    "join_group",
+    groupId
+  );
+
+  console.log(
+    `Joining group:${groupId}`
+  );
+
+  return () => {
+    socket.emit(
+      "leave_group",
+      groupId
+    );
+
+    console.log(
+      `Leaving group:${groupId}`
+    );
+  };
+}, [
+  selectedChat?._id,
+  selectedChat?.isGroup,
+]);
+
+  //socket connection
+ useEffect(() => {
+  if (!user?._id) return;
+
+  const socket = io("http://localhost:3000", {
+    withCredentials: true,
+  });
+
+  socketRef.current = socket;
+
+  socket.on("connect", () => {
+    console.log("Socket connected:", socket.id);
+
+    socket.emit("register", user._id);
+  });
+
+  socket.on("friend_request", (notification) => {
+    setNotifications((prev) => [
+      notification,
+      ...prev,
+    ]);
+
+    setUnreadCount((prev) => prev + 1);
+  });
+
+  socket.on("new_message", (newMessage) => {
+    const currentChat = selectedChatRef.current;
+
+    const senderId =
+      newMessage.sender?._id?.toString();
+
+    if (
+      currentChat &&
+      !currentChat.isGroup &&
+      currentChat._id?.toString() === senderId
+    ) {
+      setMessages((prev) => [
+        ...prev,
+        newMessage,
+      ]);
+    }
+
+    const lastMessage = getLastMessageLabel(
+      newMessage.message,
+      newMessage.messageType
+    );
+
+    setChats((prevChats) => {
+      const existingChat = prevChats.find(
+        (chat) =>
+          chat.user?._id?.toString() === senderId
+      );
+
+      if (!existingChat) {
+        return prevChats;
+      }
+
+      return [
+        {
+          ...existingChat,
+          lastMessage,
+          lastMessageAt: newMessage.createdAt,
+          lastMessageType:
+            newMessage.messageType,
+        },
+
+        ...prevChats.filter(
+          (chat) =>
+            chat.user?._id?.toString() !== senderId
+        ),
+      ];
     });
+  });
 
-    socketRef.current = socket;
+  socket.on(
+    "new_group_message",
+    (newMessage) => {
+      const currentChat =
+        selectedChatRef.current;
 
-    socket.on("connect", () => {
-      console.log("Socket connected:", socket.id);
-      socket.emit("register", user._id);
-    });
+      const groupId =
+        newMessage.group?._id?.toString() ||
+        newMessage.group?.toString();
 
-    socket.on("friend_request", (notification) => {
-      setNotifications((prev) => [notification, ...prev]);
-      setUnreadCount((prev) => prev + 1);
-    });
-
-    socket.on("new_message", (newMessage) => {
-      const currentChat = selectedChatRef.current;
-      const senderId = newMessage.sender?._id?.toString();
-
-      if (currentChat?._id?.toString() === senderId) {
-        setMessages((prev) => [...prev, newMessage]);
+      if (
+        currentChat?.isGroup &&
+        currentChat._id?.toString() === groupId
+      ) {
+        setMessages((prev) => [
+          ...prev,
+          newMessage,
+        ]);
       }
 
       const lastMessage = getLastMessageLabel(
@@ -377,82 +541,188 @@ const Home = () => {
         newMessage.messageType
       );
 
-      setChats((prevChats) => {
-        const existingChat = prevChats.find(
-          (chat) => chat.user?._id?.toString() === senderId
+      setGroups((prevGroups) => {
+        const existingGroup = prevGroups.find(
+          (group) =>
+            group._id?.toString() === groupId
         );
 
-        if (!existingChat) {
-          return prevChats;
+        if (!existingGroup) {
+          return prevGroups;
         }
 
         return [
           {
-            ...existingChat,
+            ...existingGroup,
             lastMessage,
             lastMessageAt: newMessage.createdAt,
-            lastMessageType: newMessage.messageType,
+            lastMessageType:
+              newMessage.messageType,
           },
-          ...prevChats.filter(
-            (chat) => chat.user?._id?.toString() !== senderId
+
+          ...prevGroups.filter(
+            (group) =>
+              group._id?.toString() !== groupId
           ),
         ];
       });
-    });
-
-    socket.on("user_typing", ({ senderId }) => {
-      setTypingUsers((prev) => ({ ...prev, [senderId]: true }));
-    });
-
-    socket.on("user_stop_typing", ({ senderId }) => {
-      setTypingUsers((prev) => ({ ...prev, [senderId]: false }));
-    });
-
-    socket.on("get_online_users", (users) => {
-      setOnlineUsers(users);
-    });
-
-    socket.on("disconnect", () => {
-      console.log("Socket disconnected");
-    });
-
-    return () => {
-      socket.disconnect();
-      socketRef.current = null;
-    };
-  }, [user?._id]);
-
-  const handleTyping = (value) => {
-    if (!selectedChat?._id || !user?._id || !socketRef.current) return;
-
-    const socket = socketRef.current;
-
-    if (value.trim()) {
-      socket.emit("typing", {
-        senderId: user._id,
-        receiverId: selectedChat._id,
-      });
-
-      clearTimeout(typingTimeoutRef.current);
-
-      typingTimeoutRef.current = setTimeout(() => {
-        socket.emit("stop_typing", {
-          senderId: user._id,
-          receiverId: selectedChat._id,
-        });
-      }, 1000);
-    } else {
-      clearTimeout(typingTimeoutRef.current);
-
-      socket.emit("stop_typing", {
-        senderId: user._id,
-        receiverId: selectedChat._id,
-      });
     }
+  );
+
+  socket.on(
+    "user_typing",
+    ({ senderId }) => {
+      setTypingUsers((prev) => ({
+        ...prev,
+        [senderId]: true,
+      }));
+    }
+  );
+
+  socket.on(
+    "user_stop_typing",
+    ({ senderId }) => {
+      setTypingUsers((prev) => ({
+        ...prev,
+        [senderId]: false,
+      }));
+    }
+  );
+
+  socket.on(
+    "group_user_typing",
+    ({ groupId, senderId }) => {
+      const currentChat =
+        selectedChatRef.current;
+
+      if (
+        currentChat?.isGroup &&
+        currentChat._id?.toString() ===
+          groupId?.toString()
+      ) {
+        setTypingUsers((prev) => ({
+          ...prev,
+          [senderId]: true,
+        }));
+      }
+    }
+  );
+
+  socket.on(
+    "group_user_stop_typing",
+    ({ groupId, senderId }) => {
+      const currentChat =
+        selectedChatRef.current;
+
+      if (
+        currentChat?.isGroup &&
+        currentChat._id?.toString() ===
+          groupId?.toString()
+      ) {
+        setTypingUsers((prev) => ({
+          ...prev,
+          [senderId]: false,
+        }));
+      }
+    }
+  );
+
+  socket.on(
+    "get_online_users",
+    (users) => {
+      setOnlineUsers(users);
+    }
+  );
+
+  socket.on("disconnect", () => {
+    console.log("Socket disconnected");
+  });
+
+  return () => {
+    socket.disconnect();
+    socketRef.current = null;
   };
+}, [user?._id]);
 
- 
+ const handleTyping = (value) => {
+  if (
+    !selectedChat?._id ||
+    !user?._id ||
+    !socketRef.current
+  ) {
+    return;
+  }
 
+  const socket = socketRef.current;
+
+  clearTimeout(
+    typingTimeoutRef.current
+  );
+
+  if (selectedChat.isGroup) {
+    if (value.trim()) {
+      socket.emit(
+        "group_typing",
+        {
+          groupId: selectedChat._id,
+          senderId: user._id,
+        }
+      );
+
+      typingTimeoutRef.current =
+        setTimeout(() => {
+          socket.emit(
+            "group_stop_typing",
+            {
+              groupId: selectedChat._id,
+              senderId: user._id,
+            }
+          );
+        }, 1000);
+    } else {
+      socket.emit(
+        "group_stop_typing",
+        {
+          groupId: selectedChat._id,
+          senderId: user._id,
+        }
+      );
+    }
+
+    return;
+  }
+
+  if (value.trim()) {
+    socket.emit(
+      "typing",
+      {
+        senderId: user._id,
+        receiverId: selectedChat._id,
+      }
+    );
+
+    typingTimeoutRef.current =
+      setTimeout(() => {
+        socket.emit(
+          "stop_typing",
+          {
+            senderId: user._id,
+            receiverId: selectedChat._id,
+          }
+        );
+      }, 1000);
+  } else {
+    socket.emit(
+      "stop_typing",
+      {
+        senderId: user._id,
+        receiverId: selectedChat._id,
+      }
+    );
+  }
+};
+
+  // Fetch chats and messages
   const getChats = async () => {
     try {
       const { data } = await api.get("/auth/message/chats");
@@ -466,114 +736,238 @@ const Home = () => {
   };
 
   useEffect(() => {
-    if (user?._id) {
-      getChats();
-    }
-  }, [user?._id]);
+  if (user?._id) {
+    getChats();
+    getGroups();
+  }
+}, [user?._id]);
 
-  const getMessages = async (userId) => {
-    try {
-      const { data } = await api.get(`/auth/message/${userId}`);
-
-      if (data.success) {
-        setMessages(data.messages || []);
-      }
-    } catch (error) {
-      console.error("Failed to fetch messages:", error);
-
-      toast.error(error.response?.data?.message || "Failed to load messages");
-
-      setMessages([]);
-    }
-  };
-
-  useEffect(() => {
-    if (!selectedChat?._id) {
+  const getMessages = async (chat) => {
+  try {
+    if (!chat?._id) {
       setMessages([]);
       return;
     }
 
-    getMessages(selectedChat._id);
-  }, [selectedChat?._id]);
+    let endpoint;
 
-  // returns true on success so <MessageBox /> knows when to clear its draft
-  const handleSendMessage = async ({ text, file }) => {
-    if (!selectedChat?._id) {
-      toast.error("Please select a user first");
-      return false;
+    if (chat.isGroup) {
+      endpoint = `/auth/message/group/${chat._id}`;
+    } else {
+      endpoint = `/auth/message/${chat._id}`;
     }
 
-    try {
-      let messageType = "text";
-      let media = null;
+    const { data } = await api.get(endpoint);
 
-      if (file) {
-        const { data } = await api.post("/auth/message/upload-url", {
+    if (data.success) {
+      setMessages(
+        data.messages || []
+      );
+    }
+  } catch (error) {
+    console.error(
+      "Failed to fetch messages:",
+      error
+    );
+
+    toast.error(
+      error.response?.data?.message ||
+        "Failed to load messages"
+    );
+
+    setMessages([]);
+  }
+};
+useEffect(() => {
+  if (!selectedChat?._id) {
+    setMessages([]);
+    return;
+  }
+
+  getMessages(selectedChat);
+}, [selectedChat?._id]);
+
+const handleSendMessage = async ({
+  text,
+  file,
+}) => {
+  if (!selectedChat?._id) {
+    toast.error(
+      "Please select a chat first"
+    );
+
+    return false;
+  }
+
+  try {
+    let messageType = "text";
+    let media = null;
+
+    if (file) {
+      const { data } = await api.post(
+        "/auth/message/upload-url",
+        {
           fileName: file.name,
           fileType: file.type,
-        });
-
-        if (!data.success) {
-          toast.error(data.message || "Failed to get upload URL");
-          return false;
         }
+      );
 
-        const { uploadUrl, key } = data.data;
+      if (!data.success) {
+        toast.error(
+          data.message ||
+            "Failed to get upload URL"
+        );
 
-        const uploadResponse = await fetch(uploadUrl, {
+        return false;
+      }
+
+      const {
+        uploadUrl,
+        key,
+      } = data.data;
+
+      const uploadResponse =
+        await fetch(uploadUrl, {
           method: "PUT",
-          headers: { "Content-Type": file.type },
+          headers: {
+            "Content-Type": file.type,
+          },
           body: file,
         });
 
-        if (!uploadResponse.ok) {
-          throw new Error("Failed to upload file");
-        }
-
-        messageType = file.type.startsWith("image/") ? "image" : "file";
-
-        media = {
-          key,
-          fileName: file.name,
-          fileType: file.type,
-          fileSize: file.size,
-        };
+      if (!uploadResponse.ok) {
+        throw new Error(
+          "Failed to upload file"
+        );
       }
 
-      const { data } = await api.post("/auth/message/sent", {
+      messageType =
+        file.type.startsWith("image/")
+          ? "image"
+          : "file";
+
+      media = {
+        key,
+        fileName: file.name,
+        fileType: file.type,
+        fileSize: file.size,
+      };
+    }
+
+    let endpoint;
+    let payload;
+
+    if (selectedChat.isGroup) {
+      endpoint =
+        "/auth/message/group/send";
+
+      payload = {
+        groupId: selectedChat._id,
+        message: text,
+        messageType,
+        media,
+      };
+    } else {
+      endpoint =
+        "/auth/message/sent";
+
+      payload = {
         receiverId: selectedChat._id,
         message: text,
         messageType,
         media,
+      };
+    }
+
+    const { data } = await api.post(
+      endpoint,
+      payload
+    );
+
+    if (!data.success) {
+      toast.error(
+        data.message ||
+          "Failed to send message"
+      );
+
+      return false;
+    }
+
+    const newMessage = data.data;
+
+    if (!selectedChat.isGroup) {
+      setMessages((prev) => [
+        ...prev,
+        newMessage,
+      ]);
+    }
+
+    const lastMessage =
+      getLastMessageLabel(
+        text,
+        messageType
+      );
+
+    if (selectedChat.isGroup) {
+      const groupId =
+        selectedChat._id.toString();
+
+      setGroups((prevGroups) => {
+        const existingGroup =
+          prevGroups.find(
+            (group) =>
+              group._id?.toString() ===
+              groupId
+          );
+
+        if (!existingGroup) {
+          return prevGroups;
+        }
+
+        return [
+          {
+            ...existingGroup,
+            lastMessage,
+            lastMessageAt:
+              newMessage.createdAt,
+            lastMessageType:
+              messageType,
+          },
+
+          ...prevGroups.filter(
+            (group) =>
+              group._id?.toString() !==
+              groupId
+          ),
+        ];
       });
-
-      if (!data.success) {
-        toast.error(data.message || "Failed to send message");
-        return false;
-      }
-
-      const newMessage = data.data;
-
-      setMessages((prev) => [...prev, newMessage]);
-
-      const lastMessage = getLastMessageLabel(text, messageType);
-      const receiverId = selectedChat._id?.toString();
+    } else {
+      const receiverId =
+        selectedChat._id.toString();
 
       setChats((prevChats) => {
-        const existingChat = prevChats.find(
-          (chat) => chat.user?._id?.toString() === receiverId
-        );
+        const existingChat =
+          prevChats.find(
+            (chat) =>
+              chat.user?._id?.toString() ===
+              receiverId
+          );
 
         if (existingChat) {
           return [
             {
               ...existingChat,
               lastMessage,
-              lastMessageAt: newMessage.createdAt,
-              lastMessageType: messageType,
+              lastMessageAt:
+                newMessage.createdAt,
+              lastMessageType:
+                messageType,
             },
+
             ...prevChats.filter(
-              (chat) => chat.user?._id?.toString() !== receiverId
+              (chat) =>
+                chat.user?._id?.toString() !==
+                receiverId
             ),
           ];
         }
@@ -582,70 +976,38 @@ const Home = () => {
           {
             user: selectedChat,
             lastMessage,
-            lastMessageAt: newMessage.createdAt,
-            lastMessageType: messageType,
+            lastMessageAt:
+              newMessage.createdAt,
+            lastMessageType:
+              messageType,
           },
           ...prevChats,
         ];
       });
-
-      return true;
-    } catch (error) {
-      console.error("Send message error:", error);
-
-      toast.error(
-        error.response?.data?.message ||
-          error.message ||
-          "Failed to send message"
-      );
-
-      return false;
     }
-  };
 
-  
-  const handleNewChat = async () => {
-    setNewChatOpen(true);
-    setFriendsLoading(true);
-
-    try {
-      const { data } = await api.get("/auth/friends");
-
-      const sortedFriends = [...(data.friends || [])].sort((a, b) =>
-        (a.fullName || "").localeCompare(b.fullName || "", undefined, {
-          sensitivity: "base",
-        })
-      );
-
-      setFriends(sortedFriends);
-    } catch (error) {
-      console.error("Failed to fetch friends:", error);
-
-      toast.error(error.response?.data?.message || "Failed to load friends");
-
-      setFriends([]);
-    } finally {
-      setFriendsLoading(false);
-    }
-  };
-
-  const filteredFriends = friends.filter((friend) => {
-    const value = friendSearch.trim().toLowerCase();
-
-    if (!value) return true;
-
-    return (
-      friend.fullName?.toLowerCase().includes(value) ||
-      friend.username?.toLowerCase().includes(value)
+    return true;
+  } catch (error) {
+    console.error(
+      "Send message error:",
+      error
     );
-  });
 
+    toast.error(
+      error.response?.data?.message ||
+        error.message ||
+        "Failed to send message"
+    );
+
+    return false;
+  }
+};
   const isOnline = onlineUsers.includes(selectedChat?._id?.toString());
   const isTyping = !!typingUsers[selectedChat?._id];
 
   return (
     <div className="flex flex-col h-screen bg-slate-50 overflow-hidden font-sans">
-     
+      {/* Top Header */}
       <header className="flex items-center justify-between px-4 lg:px-6 h-16 bg-white border-b border-slate-200 z-30 shrink-0">
         <div className="flex items-center gap-3">
           <button
@@ -665,7 +1027,7 @@ const Home = () => {
           </div>
         </div>
 
-      
+        {/* Search Bar */}
         <div className="hidden md:flex relative w-96">
           <Search className="absolute left-3 top-3.5 w-4 h-4 text-slate-400" />
 
@@ -674,7 +1036,7 @@ const Home = () => {
             placeholder="Search users..."
             value={search}
             onChange={(e) => setSearch(e.target.value)}
-            className="w-full bg-slate-100 text-slate-800 text-sm rounded-xl pl-9 pr-4 py-2 border border-transparent focus:bg-white focus:border-teal-500  focus:outline-none"
+            className="w-full bg-slate-100 text-slate-800 text-sm rounded-xl pl-9 pr-4 py-2 border border-transparent focus:bg-white focus:border-teal-500 focus:outline-none"
           />
 
           {searchOpen && (
@@ -748,6 +1110,7 @@ const Home = () => {
           )}
         </div>
 
+        {/* Notification & Profile Actions */}
         <div className="flex items-center gap-3">
           <button
             onClick={() => setNotificationOpen((prev) => !prev)}
@@ -785,7 +1148,7 @@ const Home = () => {
         </div>
       </header>
 
-     
+    
       {notificationOpen && (
         <div
           onClick={() => setNotificationOpen(false)}
@@ -949,132 +1312,32 @@ const Home = () => {
         </div>
       )}
 
-     
-      {newChatOpen && (
-        <div
-          onClick={() => setNewChatOpen(false)}
-          className="fixed inset-0 z-100 bg-black/40 flex items-center justify-center p-4"
-        >
-          <div
-            onClick={(e) => e.stopPropagation()}
-            className="w-full max-w-lg min-h-[85vh] max-h-[85vh] bg-white rounded-2xl shadow-2xl border border-slate-200 overflow-hidden flex flex-col"
-          >
-            <div className="flex items-center justify-between px-5 py-4 border-b border-slate-200">
-              <div>
-                <h2 className="text-lg font-semibold text-slate-900">
-                  New Chat
-                </h2>
-
-                <p className="text-xs text-slate-500 mt-0.5">
-                  Choose a friend to start chatting
-                </p>
-              </div>
-
-              <button
-                type="button"
-                onClick={() => setNewChatOpen(false)}
-                className="p-2 rounded-lg text-slate-500 hover:bg-slate-100 hover:text-slate-800 cursor-pointer"
-              >
-                <X className="w-5 h-5" />
-              </button>
-            </div>
-
-            <div className="p-4 border-b border-slate-100">
-              <div className="relative">
-                <Search className="absolute left-3 top-3 w-4 h-4 text-slate-400" />
-
-                <input
-                  type="text"
-                  value={friendSearch}
-                  onChange={(e) => setFriendSearch(e.target.value)}
-                  placeholder="Search friends..."
-                  className="w-full bg-slate-100 text-slate-800 text-sm rounded-xl pl-9 pr-4 py-2.5 border border-transparent focus:bg-white focus:border-teal-500 focus:outline-none"
-                />
-              </div>
-            </div>
-
-            <div className="flex-1 overflow-y-auto p-2">
-              {friendsLoading ? (
-                <div className="flex items-center justify-center py-12">
-                  <div className="w-5 h-5 border-2 border-slate-200 border-t-teal-600 rounded-full animate-spin" />
-                </div>
-              ) : filteredFriends.length === 0 ? (
-                <div className="flex flex-col items-center justify-center py-12 px-6 text-center">
-                  <div className="w-14 h-14 rounded-full bg-slate-100 flex items-center justify-center">
-                    <Users className="w-7 h-7 text-slate-400" />
-                  </div>
-
-                  <h3 className="mt-4 text-sm font-semibold text-slate-700">
-                    {friends.length === 0
-                      ? "No friends yet"
-                      : "No friends found"}
-                  </h3>
-
-                  <p className="mt-1 text-xs text-slate-500 max-w-xs">
-                    {friends.length === 0
-                      ? "Add some friends to start a conversation."
-                      : "Try searching with a different name or username."}
-                  </p>
-                </div>
-              ) : (
-                <div className="space-y-1">
-                  {filteredFriends.map((friend) => (
-                    <button
-                      key={friend._id}
-                      type="button"
-                      onClick={() => {
-                        setSelectedChat(friend);
-                        setNewChatOpen(false);
-                        setFriendSearch("");
-                      }}
-                      className="w-full flex items-center gap-3 px-3 py-3 rounded-xl hover:bg-slate-50 transition-colors cursor-pointer text-left"
-                    >
-                      <Avatar user={friend} />
-
-                      <div className="flex-1 min-w-0">
-                        <p className="text-sm font-semibold text-slate-900 truncate">
-                          {friend.fullName}
-                        </p>
-
-                        <p className="text-xs text-slate-500 truncate">
-                          @{friend.username}
-                        </p>
-                      </div>
-
-                      <MessageSquare className="w-4 h-4 text-slate-400 shrink-0" />
-                    </button>
-                  ))}
-                </div>
-              )}
-            </div>
-          </div>
-        </div>
-      )}
-
-     
+    
       <div className="flex flex-1 overflow-hidden relative">
         <Sidebar
           sidebarOpen={sidebarOpen}
           onCloseSidebar={() => setSidebarOpen(false)}
           chats={chats}
+          groups={groups}
           selectedChat={selectedChat}
-          onSelectChat={(chatUser) => {
-            setSelectedChat(chatUser);
-            setSidebarOpen(false);
-          }}
-          onNewChat={handleNewChat}
+          onSelectChat={(chatUser) => setSelectedChat(chatUser)}
+          onCreateGroup={handleCreateGroup}
+          friends={friends}
+          friendsLoading={friendsLoading}
         />
 
+        <div className="flex-1 flex flex-col min-w-0 bg-white">
         <MessageBox
-          currentUserId={user?._id}
-          selectedChat={selectedChat}
-          messages={messages}
-          isOnline={isOnline}
-          isTyping={isTyping}
-          onClose={() => setSelectedChat(null)}
-          onSend={handleSendMessage}
-          onTyping={handleTyping}
-        />
+  currentUserId={user?._id}
+  selectedChat={selectedChat}
+  messages={messages}
+  onSend={handleSendMessage}
+  onClose={() => setSelectedChat(null)}
+  isOnline={isOnline}
+  isTyping={isTyping}
+  onTyping={handleTyping}
+/>
+        </div>
       </div>
     </div>
   );

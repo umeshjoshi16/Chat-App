@@ -6,6 +6,7 @@ import { getProfileImageUrl, getProfileUploadUrl, getUploadFileUrl } from "../Co
 import { sendFriendRequest,acceptFriendRequest,cancelFriendRequest,rejectFriendRequest,removeFriend,checkFriendship,getFriends} from "../Controller/friendshipController.js";
 import { getNotifications,markNotificationSeen} from "../Controller/notificationController.js";
 import { sendMessage,getMessages,getChats } from "../Controller/messageController.js";
+import { createGroup, getGroups ,sendGroupMessage, getGroupMessages} from "../Controller/group.js";
 
 const router = express.Router();
 
@@ -37,11 +38,22 @@ router.get("/friends", isAuthenticated, getFriends);
 router.get("/notifications", isAuthenticated, getNotifications);
 router.put( "/notifications/:notificationId/seen", isAuthenticated, markNotificationSeen);
 
+ //group
+router.post("/message/group", isAuthenticated, createGroup);
+router.get("/message/groups", isAuthenticated, getGroups);
+
+// group messages 
+router.post("/message/group/send", isAuthenticated, sendGroupMessage);
+router.get("/message/group/:groupId", isAuthenticated, getGroupMessages);
+
 
 //message
 router.post("/message/sent", isAuthenticated, sendMessage);
 router.get("/message/chats", isAuthenticated, getChats);
 router.get("/message/:userId", isAuthenticated, getMessages);
 router.post("/message/upload-url", isAuthenticated, getUploadFileUrl);
+
+
+
 
 export default router;

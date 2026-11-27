@@ -33,7 +33,7 @@ const httpServer = createServer(app);
 const io = initializeSocket(httpServer);
 app.set("io", io);
 
-const PORT = process.env.PORT || 3000;
+const PORT = process.env.PORT;
 
 httpServer.listen(PORT, () => {
   console.log(`Server running on Port ${PORT}`);
